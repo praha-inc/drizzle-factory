@@ -438,6 +438,41 @@ describe('defineFactory', () => {
         // @ts-expect-error
         await factory(database).create(unknownRows);
       });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should report the key or the value that is not accepted, whichever key comes first', async () => {
+        await factory(database).create({
+          required: 1,
+          // @ts-expect-error
+          unknown: 2,
+        });
+        await factory(database).create({
+          required: 1,
+          // @ts-expect-error
+          expression: 2,
+        });
+        await factory(database).create({
+          nullable: 1,
+          // @ts-expect-error
+          required: 'one',
+        });
+        await factory(database).create([
+          { required: 1 },
+          {
+            required: 1,
+            // @ts-expect-error
+            unknown: 2,
+          },
+        ]);
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should not accept a function as a value', async () => {
+        // @ts-expect-error
+        await factory(database).create(() => ({ required: 1 }));
+        // @ts-expect-error
+        await factory(database).create([() => ({ required: 1 })]);
+      });
     });
 
     describe('database', () => {
@@ -895,6 +930,41 @@ describe('defineFactory', () => {
         const unknownRows = [unknownRow];
         // @ts-expect-error
         await factory(database).create(unknownRows);
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should report the key or the value that is not accepted, whichever key comes first', async () => {
+        await factory(database).create({
+          required: 1,
+          // @ts-expect-error
+          unknown: 2,
+        });
+        await factory(database).create({
+          required: 1,
+          // @ts-expect-error
+          expression: 2,
+        });
+        await factory(database).create({
+          nullable: 1,
+          // @ts-expect-error
+          required: 'one',
+        });
+        await factory(database).create([
+          { required: 1 },
+          {
+            required: 1,
+            // @ts-expect-error
+            unknown: 2,
+          },
+        ]);
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should not accept a function as a value', async () => {
+        // @ts-expect-error
+        await factory(database).create(() => ({ required: 1 }));
+        // @ts-expect-error
+        await factory(database).create([() => ({ required: 1 })]);
       });
     });
 

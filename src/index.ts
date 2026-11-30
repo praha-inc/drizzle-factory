@@ -147,10 +147,14 @@ export type DefineFactorySeedResolver<
 // properties otherwise.
 type Uninferred<Input> = Input extends object ? unknown : Record<string, unknown>;
 
+// A function has no key to report, and TypeScript does not require a value that is intersected with the insert model
+// to have a key in common with it, so a function would be accepted as a value unless it were rejected here.
+type NotFunction<Input> = Input extends (...parameters: never) => unknown ? never : unknown;
+
 // A table typed without its columns has no known key to check a value against.
 type StrictInput<Input, Insert> = [keyof Insert] extends [never]
   ? unknown
-  : Exact<Input, keyof Insert> & Uninferred<Input>;
+  : Exact<Input, keyof Insert> & Uninferred<Input> & NotFunction<Input>;
 
 // Each value is inferred on its own, so that a value an editor completes a key of does not take part in the inference
 // and is suggested the keys of the insert model.
@@ -158,10 +162,22 @@ type StrictInputs<Inputs, Insert> = {
   [Index in keyof Inputs]: Inputs[Index] & Partial<Insert> & StrictInput<Inputs[Index], Insert>;
 };
 
+// The value or the values a call is reported against when no signature accepts them: what the signature that takes
+// a value and the one that takes values expect, in one type.
+type ReportedInput<Input, Insert> = Input & ([Input] extends [readonly unknown[]]
+  ? StrictInputs<Input, Insert>
+  : Partial<Insert> & StrictInput<Input, Insert>);
+
 // The values are checked in the parameters, not in the constraints of the type parameters, because TypeScript does
 // not report a key that is not allowed when the constraint of a type parameter tests the type parameter itself.
 // The signatures that take values come before the one that takes a length, because TypeScript falls back on the
 // first signature with a parameter when no signature matches, and an editor has nothing to suggest for a number.
+//
+// The last signature accepts nothing the signatures before it reject: it is there for its errors. When no signature
+// matches, TypeScript reports the error of the last one, and the error of the signature that takes an array of a
+// fixed length points at the first key of an object whichever key is wrong. The last signature takes an object and
+// an array alike, so that the error points at the key or the value that is wrong. It takes more type parameters than
+// a call may give as type arguments, so that a call with type arguments is still reported by the signature before it.
 export type DrizzleFactoryCreateFunction<Insert, Base> = {
   (): Promise<Base>;
   <const Values extends readonly unknown[]>(values: StrictInputs<Values, Insert>): Promise<OverrideArray<Base, Values>>;
@@ -172,6 +188,9 @@ export type DrizzleFactoryCreateFunction<Insert, Base> = {
       ? FixedArray<Value & StrictInput<Value, Insert>, Length>
       : Array<Value & StrictInput<Value, Insert>>
   ): Promise<FixedArray<Base, Length>>;
+  <Input, _Second, _Third, _Fourth>(
+    value: ReportedInput<Input, Insert>
+  ): Promise<[Input] extends [readonly unknown[]] ? OverrideArray<Base, Input> : Override<Base, Input>>;
 };
 
 export type DrizzleFactory<
