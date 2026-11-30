@@ -13,31 +13,30 @@ type Override<T1, T2> = Omit<T1, keyof T2> & T2;
 
 type OverrideArray<T1, T2 extends readonly unknown[]> = { -readonly [K in keyof T2]: Override<T1, T2[K]> };
 
-// Both types are wrapped in a tuple because an unresolved name has an error type, which is `any` to this test, and
-// a conditional type that tests an error type directly resolves to the error type instead of one of its branches.
+// Both sides are wrapped in a tuple: an unresolved name has an error type, and a conditional type that tests an
+// error type directly resolves to the error type instead of one of its branches.
 type IsAny<T> = [0] extends [1 & T] ? true : false;
 
 type ResolveValue<T> = {
   [K in keyof T]: T[K] extends () => Promise<infer R> ? R : T[K];
 };
 
-// A generated always as identity column is left out of the insert model, but the factory overrides the system value,
-// so a value for it is inserted. A column generated from an expression never accepts a value and stays left out.
 type IdentityKeys<TTable extends Table> = {
   [K in keyof TTable['_']['columns'] & string]: TTable['_']['columns'][K]['_']['identity'] extends 'always' ? K : never;
 }[keyof TTable['_']['columns'] & string];
 
-// The keys of the columns a factory inserts a value into: every column that is not generated from an expression.
-// They are read from the columns, not from the insert model, whose keys TypeScript 5 does not always resolve.
-// A column whose type does not say whether it is generated, as in a table typed as `PgTable`, counts as insertable.
+// The columns that are not generated from an expression. They are read from the columns, not from the insert model,
+// whose keys TypeScript 5 does not always resolve.
 type InsertableKeys<TTable extends Table> = {
+  // `undefined extends` counts a column in when its type does not say whether it is generated, as in `PgTable`.
   [K in keyof TTable['_']['columns'] & string]: undefined extends TTable['_']['columns'][K]['_']['generated'] ? K : never;
 }[keyof TTable['_']['columns'] & string];
 
-// The values a factory inserts. Most tables have no generated always as identity column, and their insert model is
-// used as it is: a type that is not an intersection is cheaper for TypeScript to read the keys and the values of.
 type InferInsert<TTable extends Table> = [IdentityKeys<TTable>] extends [never]
+  // Most tables take this branch: a type that is not an intersection is cheaper for TypeScript to read.
   ? Required<InferInsertModel<TTable>>
+  // The insert model leaves a generated always as identity column out, but the factory overrides the system value,
+  // so a value for it is inserted.
   : Required<InferInsertModel<TTable>> & { [K in IdentityKeys<TTable>]?: TTable['_']['columns'][K]['_']['data'] };
 
 type ResolverParameters<Schema extends Record<string, Table>> = {
@@ -45,55 +44,47 @@ type ResolverParameters<Schema extends Record<string, Table>> = {
   use: <Factory extends DrizzleFactory<Schema, any, any, any, any>>(factory: Factory) => ReturnType<Factory>;
 };
 
-// A resolver returns, for each value, the value to insert or a function that returns it.
-// The insert model is taken as a type parameter so that TypeScript resolves it once, not once for each mention of it.
-// The values are not given a name of their own, so that an error message shows them, not the name.
+// The insert model is a type parameter so that TypeScript resolves it once, not once for each mention of it.
+// The returned object is not given a name of its own, so that an error message shows its columns, not the name.
 type ResolverOf<Schema extends Record<string, Table>, Insert> = (parameters: ResolverParameters<Schema>) => {
   [K in keyof Insert]: Insert[K] | (() => MaybePromise<Insert[K]>);
 };
 
-// The value a resolver returns, or each of the values a seed returns.
 type ResolvedValue<Resolver extends (parameters: never) => unknown>
   = Awaited<ReturnType<Resolver>> extends infer Value
     ? Value extends Array<infer Element> ? Element : Value
     : never;
 
-// The keys of a value that are not allowed. A value without known keys, such as `any`, has no key to report.
-// A key whose value is `any` is not reported either: a key that is half typed is a shorthand property of an unresolved
-// name, whose type is `any`, and reporting it would make a call fail to resolve while the key is being typed.
-// Most values have allowed keys only, so those are told apart first, without going through each of their keys.
 type ExtraKeys<Value, Allowed> = Value extends unknown
+  // Most values have allowed keys only, and are told apart here without going through each of their keys.
   ? [keyof Value] extends [Allowed]
       ? never
+      // A value without known keys, such as `any`, has no key to report.
       : string extends keyof Value
         ? never
+        // A key whose value is `any` is not reported: a key that is half typed is a shorthand property of an
+        // unresolved name, whose type is `any`, and reporting it would make a call fail to resolve while it is typed.
         : { [K in keyof Value]-?: K extends Allowed ? never : IsAny<Value[K]> extends true ? never : K }[keyof Value]
   : never;
 
-// A value is inferred as a type parameter, so its object is not checked for excess properties. Typing every key
-// that is not allowed as `never` turns a value that would never be inserted, such as one for a column generated
-// from an expression or for a key that is not a column, into a type error.
-//
-// The shape of this type is what keeps the completions of an editor working:
-// - A value without a key to report resolves to `Valid`, which leaves the type expected of the value as it would be
-//   without this check. Some editors, such as IntelliJ IDEA, do not ask TypeScript for the completions of a key:
-//   they suggest the keys of the type TypeScript expects of the object, so that type has to stay a plain one.
-// - The keys are mapped from the value itself, so that a key that is reported is not suggested back as a completion.
-//   Only a key that some of the values of a union have and others lack needs a property of its own.
+// A value inferred as a type parameter is not checked for excess properties, so a key that is not allowed is typed
+// as `never` to turn a value that would never be inserted into a type error.
 type Exact<Value, Allowed, Valid = unknown> = [ExtraKeys<Value, Allowed>] extends [never]
+  // Leaves the type expected of the value as it is without this check. Some editors, such as IntelliJ IDEA, suggest
+  // the keys of that type instead of asking TypeScript for completions, so it has to stay a plain type.
   ? Valid
+  // Mapped from the value itself, so that a key that is reported is not suggested back as a completion.
   : { [K in keyof Value]: K extends ExtraKeys<Value, Allowed> ? never : unknown }
+    // A key that only some of the values of a union have is not a key of the union, and needs a property of its own.
     & { [K in Exclude<ExtraKeys<Value, Allowed>, keyof Value>]?: never };
 
-// A resolver without a key to report is expected to be what any resolver is, so that the type expected of the value
-// it returns is the same as if the resolver were not checked. The condition wraps the whole function, not the value
-// it returns, so that such a resolver is compared with the type it has already been compared with as its constraint,
-// which TypeScript does not do twice. A seed is checked in the same way for the same reason.
 type StrictResolver<
   Schema extends Record<string, Table>,
   Key extends keyof Schema,
   Resolver extends (parameters: never) => unknown,
 > = [ExtraKeys<ReturnType<Resolver>, InsertableKeys<Schema[Key]>>] extends [never]
+  // The type the resolver has already been compared with as its constraint: TypeScript does not compare them twice,
+  // and the type expected of the value the resolver returns stays as it is without this check.
   ? DefineFactoryResolver<Schema, Key>
   : (parameters: ResolverParameters<Schema>) => Exact<ReturnType<Resolver>, InsertableKeys<Schema[Key]>>;
 
@@ -108,6 +99,7 @@ type StrictSeedResolver<
   Key extends keyof Schema,
   Resolver extends (parameters: never) => unknown,
 > = [StrictSeedValue<Schema, Key, Resolver>] extends [never]
+  // For the same reasons as in `StrictResolver`.
   ? DefineFactorySeedResolver<Schema, Key>
   : (parameters: ResolverParameters<Schema>) => MaybePromise<
     StrictSeedValue<Schema, Key, Resolver> | Array<StrictSeedValue<Schema, Key, Resolver>>
@@ -143,7 +135,7 @@ export type DefineFactorySeedResolver<
 
 // An editor completes a key against a value that is not inferred yet, which is `unknown`, and the key that is half
 // typed is then an excess property of the insert model. Accepting any key for such a value keeps the call resolving
-// to the same signature. The condition has to test the value itself, because TypeScript infers the value from its
+// to the same signature. The condition tests the value itself, because TypeScript infers the value from its
 // properties otherwise.
 type Uninferred<Input> = Input extends object ? unknown : Record<string, unknown>;
 
@@ -151,8 +143,8 @@ type Uninferred<Input> = Input extends object ? unknown : Record<string, unknown
 // to have a key in common with it, so a function would be accepted as a value unless it were rejected here.
 type NotFunction<Input> = Input extends (...parameters: never) => unknown ? never : unknown;
 
-// A table typed without its columns has no known key to check a value against.
 type StrictInput<Input, Insert> = [keyof Insert] extends [never]
+  // A table typed without its columns has no known key to check a value against.
   ? unknown
   : Exact<Input, keyof Insert> & Uninferred<Input> & NotFunction<Input>;
 
@@ -162,32 +154,30 @@ type StrictInputs<Inputs, Insert> = {
   [Index in keyof Inputs]: Inputs[Index] & Partial<Insert> & StrictInput<Inputs[Index], Insert>;
 };
 
-// The value or the values a call is reported against when no signature accepts them: what the signature that takes
-// a value and the one that takes values expect, in one type.
+// The value is inferred from `Input &`, because TypeScript does not reliably infer a type parameter from a condition
+// that tests it.
 type ReportedInput<Input, Insert> = Input & ([Input] extends [readonly unknown[]]
   ? StrictInputs<Input, Insert>
   : Partial<Insert> & StrictInput<Input, Insert>);
 
-// The values are checked in the parameters, not in the constraints of the type parameters, because TypeScript does
-// not report a key that is not allowed when the constraint of a type parameter tests the type parameter itself.
-// The signatures that take values come before the one that takes a length, because TypeScript falls back on the
-// first signature with a parameter when no signature matches, and an editor has nothing to suggest for a number.
-//
-// The last signature accepts nothing the signatures before it reject: it is there for its errors. When no signature
-// matches, TypeScript reports the error of the last one, and the error of the signature that takes an array of a
-// fixed length points at the first key of an object whichever key is wrong. The last signature takes an object and
-// an array alike, so that the error points at the key or the value that is wrong. It takes more type parameters than
-// a call may give as type arguments, so that a call with type arguments is still reported by the signature before it.
 export type DrizzleFactoryCreateFunction<Insert, Base> = {
   (): Promise<Base>;
+  // The values are checked in the parameter, not in the constraint of the type parameter, because TypeScript does not
+  // report a key that is not allowed when the constraint of a type parameter tests the type parameter itself.
   <const Values extends readonly unknown[]>(values: StrictInputs<Values, Insert>): Promise<OverrideArray<Base, Values>>;
   <Input>(value: Input & Partial<Insert> & StrictInput<Input, Insert>): Promise<Override<Base, Input>>;
+  // Comes after the signatures that take values: when no signature matches, TypeScript falls back on the first one
+  // with a parameter, and an editor has nothing to suggest for a number.
   <Length extends number>(length: Length): Promise<FixedArray<Base, Length>>;
   <Length extends number, Strict extends boolean = true, Value extends Partial<Insert> = Partial<Insert>>(
     values: Strict extends true
       ? FixedArray<Value & StrictInput<Value, Insert>, Length>
       : Array<Value & StrictInput<Value, Insert>>
   ): Promise<FixedArray<Base, Length>>;
+  // Accepts nothing the signatures above reject: it is there for its error. When no signature matches, TypeScript
+  // reports the error of the last one, and the error of the signature above points at the first key of an object
+  // whichever key is wrong. The unused type parameters are more than a call may give as type arguments, so that a
+  // call with type arguments is still reported by the signature above.
   <Input, _Second, _Third, _Fourth>(
     value: ReportedInput<Input, Insert>
   ): Promise<[Input] extends [readonly unknown[]] ? OverrideArray<Base, Input> : Override<Base, Input>>;
