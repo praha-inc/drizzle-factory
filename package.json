@@ -54,7 +54,7 @@
     "@changesets/changelog-github": "1.0.1",
     "@changesets/cli": "3.0.3",
     "@praha/oxlint-config-standard": "1.0.3",
-    "@rslib/core": "1.0.7",
+    "@rslib/core": "1.1.0",
     "@tsconfig/strictest": "2.0.9",
     "drizzle-orm": "1.0.0-rc.5",
     "oxlint": "1.95.0",
