@@ -1,5 +1,23 @@
 # @praha/drizzle-factory
 
+## 1.5.0
+
+### Minor Changes
+
+- [#413](https://github.com/praha-inc/drizzle-factory/pull/413) [`4d8e261`](https://github.com/praha-inc/drizzle-factory/commit/4d8e261c133e0ba97c46f893b060aa0d7cb770ae) Thanks [@Karibash](https://github.com/Karibash)! - Support Drizzle ORM v1 RC
+
+- [#415](https://github.com/praha-inc/drizzle-factory/pull/415) [`a830ec4`](https://github.com/praha-inc/drizzle-factory/commit/a830ec42729e2cbc12e65a2555ffb29d0d0967b8) Thanks [@Karibash](https://github.com/Karibash)! - Reject values for generated columns and keys that are not columns at the type level, and accept values for identity columns
+  
+  Strengthen the type inference of the values passed to `create`, so that an editor completes their keys while they are being typed, including in the elements of an array
+
+### Patch Changes
+
+- [#415](https://github.com/praha-inc/drizzle-factory/pull/415) [`d9b252c`](https://github.com/praha-inc/drizzle-factory/commit/d9b252cf2b40c1d1ea53288920a32b60434cb128) Thanks [@Karibash](https://github.com/Karibash)! - Override the system value only for identity columns, and stop inserting values into generated columns
+
+- [#426](https://github.com/praha-inc/drizzle-factory/pull/426) [`f45fea7`](https://github.com/praha-inc/drizzle-factory/commit/f45fea7d9ea6720f63fdb03bd5c8a8bf194bfd71) Thanks [@Karibash](https://github.com/Karibash)! - Exclude type test files from the build output
+
+- [#411](https://github.com/praha-inc/drizzle-factory/pull/411) [`8b1145e`](https://github.com/praha-inc/drizzle-factory/commit/8b1145e530d87af585d31fa8858a443b622d8fad) Thanks [@Karibash](https://github.com/Karibash)! - Remove unused type definition files
+
 ## 1.4.2
 
 ### Patch Changes
