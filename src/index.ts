@@ -11,13 +11,107 @@ type FixedArray<T, N extends number> = number extends N ? T[] : _FixedArray<T, N
 
 type Override<T1, T2> = Omit<T1, keyof T2> & T2;
 
-type OverrideArray<T1, T2 extends unknown[]> = { [K in keyof T2]: Override<T1, T2[K]> };
+type OverrideArray<T1, T2 extends readonly unknown[]> = { -readonly [K in keyof T2]: Override<T1, T2[K]> };
+
+// Both types are wrapped in a tuple because an unresolved name has an error type, which is `any` to this test, and
+// a conditional type that tests an error type directly resolves to the error type instead of one of its branches.
+type IsAny<T> = [0] extends [1 & T] ? true : false;
 
 type ResolveValue<T> = {
   [K in keyof T]: T[K] extends () => Promise<infer R> ? R : T[K];
 };
 
-type InferInsert<TTable extends Table> = Required<InferInsertModel<TTable>>;
+// A generated always as identity column is left out of the insert model, but the factory overrides the system value,
+// so a value for it is inserted. A column generated from an expression never accepts a value and stays left out.
+type IdentityKeys<TTable extends Table> = {
+  [K in keyof TTable['_']['columns'] & string]: TTable['_']['columns'][K]['_']['identity'] extends 'always' ? K : never;
+}[keyof TTable['_']['columns'] & string];
+
+// The keys of the columns a factory inserts a value into: every column that is not generated from an expression.
+// They are read from the columns, not from the insert model, whose keys TypeScript 5 does not always resolve.
+// A column whose type does not say whether it is generated, as in a table typed as `PgTable`, counts as insertable.
+type InsertableKeys<TTable extends Table> = {
+  [K in keyof TTable['_']['columns'] & string]: undefined extends TTable['_']['columns'][K]['_']['generated'] ? K : never;
+}[keyof TTable['_']['columns'] & string];
+
+// The values a factory inserts. Most tables have no generated always as identity column, and their insert model is
+// used as it is: a type that is not an intersection is cheaper for TypeScript to read the keys and the values of.
+type InferInsert<TTable extends Table> = [IdentityKeys<TTable>] extends [never]
+  ? Required<InferInsertModel<TTable>>
+  : Required<InferInsertModel<TTable>> & { [K in IdentityKeys<TTable>]?: TTable['_']['columns'][K]['_']['data'] };
+
+type ResolverParameters<Schema extends Record<string, Table>> = {
+  sequence: number;
+  use: <Factory extends DrizzleFactory<Schema, any, any, any, any>>(factory: Factory) => ReturnType<Factory>;
+};
+
+// A resolver returns, for each value, the value to insert or a function that returns it.
+// The insert model is taken as a type parameter so that TypeScript resolves it once, not once for each mention of it.
+// The values are not given a name of their own, so that an error message shows them, not the name.
+type ResolverOf<Schema extends Record<string, Table>, Insert> = (parameters: ResolverParameters<Schema>) => {
+  [K in keyof Insert]: Insert[K] | (() => MaybePromise<Insert[K]>);
+};
+
+// The value a resolver returns, or each of the values a seed returns.
+type ResolvedValue<Resolver extends (parameters: never) => unknown>
+  = Awaited<ReturnType<Resolver>> extends infer Value
+    ? Value extends Array<infer Element> ? Element : Value
+    : never;
+
+// The keys of a value that are not allowed. A value without known keys, such as `any`, has no key to report.
+// A key whose value is `any` is not reported either: a key that is half typed is a shorthand property of an unresolved
+// name, whose type is `any`, and reporting it would make a call fail to resolve while the key is being typed.
+// Most values have allowed keys only, so those are told apart first, without going through each of their keys.
+type ExtraKeys<Value, Allowed> = Value extends unknown
+  ? [keyof Value] extends [Allowed]
+      ? never
+      : string extends keyof Value
+        ? never
+        : { [K in keyof Value]-?: K extends Allowed ? never : IsAny<Value[K]> extends true ? never : K }[keyof Value]
+  : never;
+
+// A value is inferred as a type parameter, so its object is not checked for excess properties. Typing every key
+// that is not allowed as `never` turns a value that would never be inserted, such as one for a column generated
+// from an expression or for a key that is not a column, into a type error.
+//
+// The shape of this type is what keeps the completions of an editor working:
+// - A value without a key to report resolves to `Valid`, which leaves the type expected of the value as it would be
+//   without this check. Some editors, such as IntelliJ IDEA, do not ask TypeScript for the completions of a key:
+//   they suggest the keys of the type TypeScript expects of the object, so that type has to stay a plain one.
+// - The keys are mapped from the value itself, so that a key that is reported is not suggested back as a completion.
+//   Only a key that some of the values of a union have and others lack needs a property of its own.
+type Exact<Value, Allowed, Valid = unknown> = [ExtraKeys<Value, Allowed>] extends [never]
+  ? Valid
+  : { [K in keyof Value]: K extends ExtraKeys<Value, Allowed> ? never : unknown }
+    & { [K in Exclude<ExtraKeys<Value, Allowed>, keyof Value>]?: never };
+
+// A resolver without a key to report is expected to be what any resolver is, so that the type expected of the value
+// it returns is the same as if the resolver were not checked. The condition wraps the whole function, not the value
+// it returns, so that such a resolver is compared with the type it has already been compared with as its constraint,
+// which TypeScript does not do twice. A seed is checked in the same way for the same reason.
+type StrictResolver<
+  Schema extends Record<string, Table>,
+  Key extends keyof Schema,
+  Resolver extends (parameters: never) => unknown,
+> = [ExtraKeys<ReturnType<Resolver>, InsertableKeys<Schema[Key]>>] extends [never]
+  ? DefineFactoryResolver<Schema, Key>
+  : (parameters: ResolverParameters<Schema>) => Exact<ReturnType<Resolver>, InsertableKeys<Schema[Key]>>;
+
+type StrictSeedValue<
+  Schema extends Record<string, Table>,
+  Key extends keyof Schema,
+  Resolver extends (parameters: never) => unknown,
+> = Exact<ResolvedValue<Resolver>, InsertableKeys<Schema[Key]>, never>;
+
+type StrictSeedResolver<
+  Schema extends Record<string, Table>,
+  Key extends keyof Schema,
+  Resolver extends (parameters: never) => unknown,
+> = [StrictSeedValue<Schema, Key, Resolver>] extends [never]
+  ? DefineFactorySeedResolver<Schema, Key>
+  : (parameters: ResolverParameters<Schema>) => MaybePromise<
+    StrictSeedValue<Schema, Key, Resolver> | Array<StrictSeedValue<Schema, Key, Resolver>>
+    >;
 
 type InsertBuilder = {
   values: (values: any) => QueryPromise<unknown>;
@@ -40,26 +134,43 @@ export type DatabaseOrFn<Schema extends Record<string, Table>> = Database<Schema
 export type DefineFactoryResolver<
   Schema extends Record<string, Table>,
   Key extends keyof Schema,
-> = (parameters: {
-  sequence: number;
-  use: <Factory extends DrizzleFactory<Schema, any, any, any, any>>(factory: Factory) => ReturnType<Factory>;
-}) => { [K in keyof InferInsert<Schema[Key]>]: InferInsert<Schema[Key]>[K] | (() => MaybePromise<InferInsert<Schema[Key]>[K]>) };
+> = ResolverOf<Schema, InferInsert<Schema[Key]>>;
 
 export type DefineFactorySeedResolver<
   Schema extends Record<string, Table>,
   Key extends keyof Schema,
-> = (parameters: {
-  sequence: number;
-  use: <Factory extends DrizzleFactory<Schema, any, any, any, any>>(factory: Factory) => ReturnType<Factory>;
-}) => MaybePromise<Partial<InferInsert<Schema[Key]>> | Partial<InferInsert<Schema[Key]>>[]>;
+> = (parameters: ResolverParameters<Schema>) => MaybePromise<Partial<InferInsert<Schema[Key]>> | Partial<InferInsert<Schema[Key]>>[]>;
 
+// An editor completes a key against a value that is not inferred yet, which is `unknown`, and the key that is half
+// typed is then an excess property of the insert model. Accepting any key for such a value keeps the call resolving
+// to the same signature. The condition has to test the value itself, because TypeScript infers the value from its
+// properties otherwise.
+type Uninferred<Input> = Input extends object ? unknown : Record<string, unknown>;
+
+// A table typed without its columns has no known key to check a value against.
+type StrictInput<Input, Insert> = [keyof Insert] extends [never]
+  ? unknown
+  : Exact<Input, keyof Insert> & Uninferred<Input>;
+
+// Each value is inferred on its own, so that a value an editor completes a key of does not take part in the inference
+// and is suggested the keys of the insert model.
+type StrictInputs<Inputs, Insert> = {
+  [Index in keyof Inputs]: Inputs[Index] & Partial<Insert> & StrictInput<Inputs[Index], Insert>;
+};
+
+// The values are checked in the parameters, not in the constraints of the type parameters, because TypeScript does
+// not report a key that is not allowed when the constraint of a type parameter tests the type parameter itself.
+// The signatures that take values come before the one that takes a length, because TypeScript falls back on the
+// first signature with a parameter when no signature matches, and an editor has nothing to suggest for a number.
 export type DrizzleFactoryCreateFunction<Insert, Base> = {
   (): Promise<Base>;
+  <const Values extends readonly unknown[]>(values: StrictInputs<Values, Insert>): Promise<OverrideArray<Base, Values>>;
+  <Input>(value: Input & Partial<Insert> & StrictInput<Input, Insert>): Promise<Override<Base, Input>>;
   <Length extends number>(length: Length): Promise<FixedArray<Base, Length>>;
-  <Input extends Partial<Insert>>(value: Input): Promise<Override<Base, Input>>;
-  <const Values extends Partial<Insert>[]>(values: Values): Promise<OverrideArray<Base, Values>>;
-  <Length extends number, Strict extends boolean = true>(
-    values: Strict extends true ? FixedArray<Partial<Insert>, Length> : Array<Partial<Insert>>
+  <Length extends number, Strict extends boolean = true, Value extends Partial<Insert> = Partial<Insert>>(
+    values: Strict extends true
+      ? FixedArray<Value & StrictInput<Value, Insert>, Length>
+      : Array<Value & StrictInput<Value, Insert>>
   ): Promise<FixedArray<Base, Length>>;
 };
 
@@ -110,9 +221,9 @@ export type DefineFactoryOptions<
 export const defineFactory = <
   Schema extends Record<string, Table>,
   Key extends keyof Schema,
-  Resolver extends DefineFactoryResolver<Schema, Key>,
-  Traits extends Record<string, DefineFactoryResolver<Schema, Key>>,
-  Seeds extends Record<string, DefineFactorySeedResolver<Schema, Key>>,
+  Resolver extends DefineFactoryResolver<Schema, Key> & StrictResolver<Schema, Key, Resolver>,
+  Traits extends Record<string, DefineFactoryResolver<Schema, Key>> & { [K in keyof Traits]: StrictResolver<Schema, Key, Traits[K]> },
+  Seeds extends Record<string, DefineFactorySeedResolver<Schema, Key>> & { [K in keyof Seeds]: StrictSeedResolver<Schema, Key, Seeds[K]> },
 >({
   schema,
   table,
@@ -128,8 +239,8 @@ export const defineFactory = <
     const hasSystemValueColumn = columns.some(([, column]) => column.generatedIdentity?.type === 'always');
 
     // Columns generated from an expression never accept a value, and drizzle-orm v1 stops omitting them from the
-    // insert once the system value is overridden, so a value for them is neither resolved nor inserted.
-    // The condition mirrors the one drizzle-orm uses to omit a column.
+    // insert once the system value is overridden. The types reject a value for them, and one that gets past the
+    // types is neither resolved nor inserted. The condition mirrors the one drizzle-orm uses to omit a column.
     const generatedKeys = new Set(
       columns
         .filter(([, column]) => column.generated !== undefined && column.generated.type !== 'byDefault')
