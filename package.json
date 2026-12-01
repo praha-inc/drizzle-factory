@@ -59,7 +59,7 @@
     "drizzle-orm": "1.0.0-rc.5",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
-    "pkg-pr-new": "0.0.94",
+    "pkg-pr-new": "0.0.95",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
