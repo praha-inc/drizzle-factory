@@ -56,7 +56,7 @@
     "@praha/oxlint-config-standard": "1.0.3",
     "@rslib/core": "1.1.0",
     "@tsconfig/strictest": "2.0.9",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.5-ab785fc",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "pkg-pr-new": "0.0.95",
