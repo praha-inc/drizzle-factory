@@ -57,7 +57,7 @@
     "@rslib/core": "1.1.1",
     "@tsconfig/strictest": "2.0.9",
     "drizzle-orm": "1.0.0-rc.5",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "pkg-pr-new": "0.0.95",
     "typescript": "7.0.2",
