@@ -227,8 +227,9 @@ export type DefineFactoryOptions<
 > = {
   schema: Schema;
   // Checked here, not in the constraint of `Key`: TypeScript does not reject a view given as `table` when the keys of
-  // tables are the constraint of `Key`.
-  table: Key & TableKeys<Schema>;
+  // tables are the constraint of `Key`. A key that is not a table is reported against the keys of the tables, so that
+  // the error names them.
+  table: Key extends TableKeys<Schema> ? Key : TableKeys<Schema>;
   resolver: Resolver;
   traits?: Traits;
   seeds?: Seeds;
