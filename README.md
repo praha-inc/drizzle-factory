@@ -42,6 +42,8 @@ const usersFactory = defineFactory({
 });
 ```
 
+The schema may also contain views, such as the schema you pass to `drizzle()`. They are ignored: only a table can be given as `table`.
+
 #### Creating Records
 
 The `create` function allows you to generate and insert records into the database. You can generate:

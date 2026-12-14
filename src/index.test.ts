@@ -1,7 +1,7 @@
 import { defineRelations, getTableName, sql } from 'drizzle-orm';
 import { int, mysqlTable, text as mysqlText } from 'drizzle-orm/mysql-core';
 import { drizzle as drizzleMysql } from 'drizzle-orm/mysql-proxy';
-import { pgTable, text, integer } from 'drizzle-orm/pg-core';
+import { pgTable, pgView, text, integer } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import { integer as sqliteInteger, sqliteTable, text as sqliteText } from 'drizzle-orm/sqlite-core';
 import { drizzle as drizzleSqlite } from 'drizzle-orm/sqlite-proxy';
@@ -779,6 +779,33 @@ describe('defineFactory', () => {
         expect(query.mock.calls).toEqual([
           [insertUser, [1, 'name-1']],
           [insertPost, [1, 1, 'title-1']],
+        ]);
+      });
+    });
+
+    describe('views', () => {
+      it('should insert a record into the table when the schema has a view', async () => {
+        const schemaWithView = {
+          ...schema,
+          userNames: pgView('user_names').as((qb) => qb.select({ name: schema.users.name }).from(schema.users)),
+        };
+        const factory = defineFactory({
+          schema: schemaWithView,
+          table: 'users',
+          resolver: ({ sequence }) => ({
+            id: sequence,
+            name: `name-${sequence}`,
+          }),
+        });
+        const database = drizzle((sql, parameters) => query(sql, parameters), {
+          relations: defineRelations(schemaWithView),
+        });
+
+        const user = await factory(database).create();
+
+        expect(user).toEqual({ id: 1, name: 'name-1' });
+        expect(query.mock.calls).toEqual([
+          [insertUser, [1, 'name-1']],
         ]);
       });
     });

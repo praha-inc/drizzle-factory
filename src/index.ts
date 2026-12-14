@@ -39,14 +39,19 @@ type InferInsert<TTable extends Table> = [IdentityKeys<TTable>] extends [never]
   // so a value for it is inserted.
   : Required<InferInsertModel<TTable>> & { [K in IdentityKeys<TTable>]?: TTable['_']['columns'][K]['_']['data'] };
 
-type ResolverParameters<Schema extends Record<string, Table>> = {
+// A schema may hold more than tables, such as views. Only its tables can be given to a factory.
+type TableKeys<Schema> = { [K in keyof Schema]: Schema[K] extends Table ? K : never }[keyof Schema];
+
+type TableOf<Schema, Key extends keyof Schema> = Extract<Schema[Key], Table>;
+
+type ResolverParameters<Schema extends Record<string, unknown>> = {
   sequence: number;
   use: <Factory extends DrizzleFactory<Schema, any, any, any, any>>(factory: Factory) => ReturnType<Factory>;
 };
 
 // The insert model is a type parameter so that TypeScript resolves it once, not once for each mention of it.
 // The returned object is not given a name of its own, so that an error message shows its columns, not the name.
-type ResolverOf<Schema extends Record<string, Table>, Insert> = (parameters: ResolverParameters<Schema>) => {
+type ResolverOf<Schema extends Record<string, unknown>, Insert> = (parameters: ResolverParameters<Schema>) => {
   [K in keyof Insert]: Insert[K] | (() => MaybePromise<Insert[K]>);
 };
 
@@ -79,23 +84,23 @@ type Exact<Value, Allowed, Valid = unknown> = [ExtraKeys<Value, Allowed>] extend
     & { [K in Exclude<ExtraKeys<Value, Allowed>, keyof Value>]?: never };
 
 type StrictResolver<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
   Resolver extends (parameters: never) => unknown,
-> = [ExtraKeys<ReturnType<Resolver>, InsertableKeys<Schema[Key]>>] extends [never]
+> = [ExtraKeys<ReturnType<Resolver>, InsertableKeys<TableOf<Schema, Key>>>] extends [never]
   // The type the resolver has already been compared with as its constraint: TypeScript does not compare them twice,
   // and the type expected of the value the resolver returns stays as it is without this check.
   ? DefineFactoryResolver<Schema, Key>
-  : (parameters: ResolverParameters<Schema>) => Exact<ReturnType<Resolver>, InsertableKeys<Schema[Key]>>;
+  : (parameters: ResolverParameters<Schema>) => Exact<ReturnType<Resolver>, InsertableKeys<TableOf<Schema, Key>>>;
 
 type StrictSeedValue<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
   Resolver extends (parameters: never) => unknown,
-> = Exact<ResolvedValue<Resolver>, InsertableKeys<Schema[Key]>, never>;
+> = Exact<ResolvedValue<Resolver>, InsertableKeys<TableOf<Schema, Key>>, never>;
 
 type StrictSeedResolver<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
   Resolver extends (parameters: never) => unknown,
 > = [StrictSeedValue<Schema, Key, Resolver>] extends [never]
@@ -112,26 +117,26 @@ type InsertBuilder = {
 
 // drizzle-orm v0 exposes the schema passed to `drizzle()` as `fullSchema`, while v1 exposes only the relations.
 // The relations are optional so that a v1 database created without relations is also accepted.
-type DatabaseSchema<Schema extends Record<string, Table>>
+type DatabaseSchema<Schema extends Record<string, unknown>>
   = | { fullSchema: Schema }
     | { relations: { [K in keyof Schema]?: { table: Schema[K] } } };
 
-export type Database<Schema extends Record<string, Table>> = {
+export type Database<Schema extends Record<string, unknown>> = {
   _: DatabaseSchema<Schema>;
   insert: (table: any) => InsertBuilder;
 };
 
-export type DatabaseOrFn<Schema extends Record<string, Table>> = Database<Schema> | (() => Database<Schema>);
+export type DatabaseOrFn<Schema extends Record<string, unknown>> = Database<Schema> | (() => Database<Schema>);
 
 export type DefineFactoryResolver<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
-> = ResolverOf<Schema, InferInsert<Schema[Key]>>;
+> = ResolverOf<Schema, InferInsert<TableOf<Schema, Key>>>;
 
 export type DefineFactorySeedResolver<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
-> = (parameters: ResolverParameters<Schema>) => MaybePromise<Partial<InferInsert<Schema[Key]>> | Partial<InferInsert<Schema[Key]>>[]>;
+> = (parameters: ResolverParameters<Schema>) => MaybePromise<Partial<InferInsert<TableOf<Schema, Key>>> | Partial<InferInsert<TableOf<Schema, Key>>>[]>;
 
 // An editor completes a key against a value that is not inferred yet, which is `unknown`, and the key that is half
 // typed is then an excess property of the insert model. Accepting any key for such a value keeps the call resolving
@@ -184,18 +189,18 @@ export type DrizzleFactoryCreateFunction<Insert, Base> = {
 };
 
 export type DrizzleFactory<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
   Resolver extends DefineFactoryResolver<Schema, Key>,
   Traits extends Record<string, DefineFactoryResolver<Schema, Key>>,
   Seeds extends Record<string, DefineFactorySeedResolver<Schema, Key>>,
 > = {
   (databaseOrFn: DatabaseOrFn<Schema>): {
-    create: DrizzleFactoryCreateFunction<InferInsert<Schema[Key]>, ResolveValue<Awaited<ReturnType<Resolver>>>>;
+    create: DrizzleFactoryCreateFunction<InferInsert<TableOf<Schema, Key>>, ResolveValue<Awaited<ReturnType<Resolver>>>>;
     traits: {
       [K in keyof Traits]: {
         create: DrizzleFactoryCreateFunction<
-          InferInsert<Schema[Key]>,
+          InferInsert<TableOf<Schema, Key>>,
           ResolveValue<Awaited<ReturnType<Traits[K]>>>
         >;
       };
@@ -214,21 +219,23 @@ export type DrizzleFactory<
 };
 
 export type DefineFactoryOptions<
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
   Resolver extends DefineFactoryResolver<Schema, Key>,
   Traits extends Record<string, DefineFactoryResolver<Schema, Key>>,
   Seeds extends Record<string, DefineFactorySeedResolver<Schema, Key>>,
 > = {
   schema: Schema;
-  table: Key;
+  // Checked here, not in the constraint of `Key`: TypeScript does not reject a view given as `table` when the keys of
+  // tables are the constraint of `Key`.
+  table: Key & TableKeys<Schema>;
   resolver: Resolver;
   traits?: Traits;
   seeds?: Seeds;
 };
 
 export const defineFactory = <
-  Schema extends Record<string, Table>,
+  Schema extends Record<string, unknown>,
   Key extends keyof Schema,
   Resolver extends DefineFactoryResolver<Schema, Key> & StrictResolver<Schema, Key, Resolver>,
   Traits extends Record<string, DefineFactoryResolver<Schema, Key>> & { [K in keyof Traits]: StrictResolver<Schema, Key, Traits[K]> },
@@ -242,7 +249,7 @@ export const defineFactory = <
 }: DefineFactoryOptions<Schema, Key, Resolver, Traits, Seeds>): DrizzleFactory<Schema, Key, Resolver, Traits, Seeds> => {
   const sequencer = createSequencer();
   const factory: DrizzleFactory<Schema, Key, Resolver, Traits, Seeds> = (databaseOrFn) => {
-    const columns = Object.entries(schema[table]!) as Array<[string, Column]>;
+    const columns = Object.entries(schema[table] as TableOf<Schema, Key>) as Array<[string, Column]>;
 
     // `OVERRIDING SYSTEM VALUE` only applies to identity columns.
     const hasSystemValueColumn = columns.some(([, column]) => column.generatedIdentity?.type === 'always');
@@ -256,9 +263,9 @@ export const defineFactory = <
         .map(([key]) => key),
     );
 
-    const insert = async <Value extends InferInsert<Schema[Key]>>(
+    const insert = async <Value extends InferInsert<TableOf<Schema, Key>>>(
       resolver: DefineFactoryResolver<Schema, Key>,
-      values: Partial<InferInsert<Schema[Key]>>,
+      values: Partial<InferInsert<TableOf<Schema, Key>>>,
     ): Promise<Value> => {
       const built = resolver({
         sequence: sequencer(),
@@ -299,7 +306,7 @@ export const defineFactory = <
         }
 
         if (typeof value === 'number') {
-          const results: Array<InferInsert<Schema[Key]>> = [];
+          const results: Array<InferInsert<TableOf<Schema, Key>>> = [];
           for (let index = 0; index < value; index++) {
             results.push(await insert(resolver, {}));
           }
@@ -307,7 +314,7 @@ export const defineFactory = <
         }
 
         if (Array.isArray(value)) {
-          const results: Array<InferInsert<Schema[Key]>> = [];
+          const results: Array<InferInsert<TableOf<Schema, Key>>> = [];
           for (const item of value) {
             // oxlint-disable-next-line @typescript-eslint/no-unsafe-argument
             results.push(await insert(resolver, item));
