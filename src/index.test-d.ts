@@ -1,6 +1,6 @@
 import { defineRelations, sql } from 'drizzle-orm';
 import { drizzle as drizzleMysql } from 'drizzle-orm/mysql-proxy';
-import { integer, pgTable, text } from 'drizzle-orm/pg-core';
+import { integer, pgTable, pgView, text } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import { describe, expectTypeOf, it, vi } from 'vitest';
 
@@ -16,7 +16,7 @@ describe('defineFactory', () => {
     // oxlint-disable-next-line @typescript-eslint/no-explicit-any
     const values = vi.fn<() => any>(() => Promise.resolve());
 
-    const createDatabase = <Schema extends Record<string, Table>>(schema: Schema) => ({
+    const createDatabase = <Schema extends Record<string, unknown>>(schema: Schema) => ({
       _: { fullSchema: schema },
       insert: () => ({ values }),
     });
@@ -498,6 +498,69 @@ describe('defineFactory', () => {
 
       it('should accept a function providing the database', () => {
         expectTypeOf(() => database).toExtend<Parameter>();
+      });
+    });
+
+    describe('views', () => {
+      const schemaWithView = {
+        ...schema,
+        userNames: pgView('user_names').as((qb) => qb.select({ name: schema.users.name }).from(schema.users)),
+      };
+
+      const databaseWithView = createDatabase(schemaWithView);
+
+      const factory = defineFactory({
+        schema: schemaWithView,
+        table: 'users',
+        resolver: ({ sequence }) => ({
+          id: sequence,
+          name: `name-${sequence}`,
+        }),
+      });
+
+      it('should resolve with the values built by the resolver', async () => {
+        const user = await factory(databaseWithView).create();
+
+        expectTypeOf(user).toEqualTypeOf<{ id: number; name: string }>();
+      });
+
+      it('should accept a database exposing a schema with a view', () => {
+        expectTypeOf(databaseWithView).toExtend<Parameters<typeof factory>[0]>();
+        expectTypeOf(databaseWithView).toExtend<Parameters<typeof usersFactory>[0]>();
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should not accept a view as the table', () => {
+        defineFactory({
+          schema: schemaWithView,
+          // @ts-expect-error
+          table: 'userNames',
+          resolver: () => ({}),
+        });
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should still check the values of the table', async () => {
+        defineFactory({
+          schema: schemaWithView,
+          table: 'users',
+          // @ts-expect-error
+          resolver: ({ sequence }) => ({
+            id: sequence,
+          }),
+        });
+        defineFactory({
+          schema: schemaWithView,
+          table: 'users',
+          // @ts-expect-error
+          resolver: ({ sequence }) => ({
+            id: sequence,
+            name: `name-${sequence}`,
+            unknown: sequence,
+          }),
+        });
+        // @ts-expect-error
+        await factory(databaseWithView).create({ unknown: 1 });
       });
     });
   });
@@ -1002,6 +1065,69 @@ describe('defineFactory', () => {
 
       it('should accept a function providing the database', () => {
         expectTypeOf(() => database).toExtend<Parameter>();
+      });
+    });
+
+    describe('views', () => {
+      const schemaWithView = {
+        ...schema,
+        userNames: pgView('user_names').as((qb) => qb.select({ name: schema.users.name }).from(schema.users)),
+      };
+
+      const databaseWithView = drizzle(query, { relations: defineRelations(schemaWithView) });
+
+      const factory = defineFactory({
+        schema: schemaWithView,
+        table: 'users',
+        resolver: ({ sequence }) => ({
+          id: sequence,
+          name: `name-${sequence}`,
+        }),
+      });
+
+      it('should resolve with the values built by the resolver', async () => {
+        const user = await factory(databaseWithView).create();
+
+        expectTypeOf(user).toEqualTypeOf<{ id: number; name: string }>();
+      });
+
+      it('should accept a database created with the relations of a schema with a view', () => {
+        expectTypeOf(databaseWithView).toExtend<Parameters<typeof factory>[0]>();
+        expectTypeOf(databaseWithView).toExtend<Parameters<typeof usersFactory>[0]>();
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should not accept a view as the table', () => {
+        defineFactory({
+          schema: schemaWithView,
+          // @ts-expect-error
+          table: 'userNames',
+          resolver: () => ({}),
+        });
+      });
+
+      // oxlint-disable-next-line vitest/expect-expect
+      it('should still check the values of the table', async () => {
+        defineFactory({
+          schema: schemaWithView,
+          table: 'users',
+          // @ts-expect-error
+          resolver: ({ sequence }) => ({
+            id: sequence,
+          }),
+        });
+        defineFactory({
+          schema: schemaWithView,
+          table: 'users',
+          // @ts-expect-error
+          resolver: ({ sequence }) => ({
+            id: sequence,
+            name: `name-${sequence}`,
+            unknown: sequence,
+          }),
+        });
+        // @ts-expect-error
+        await factory(databaseWithView).create({ unknown: 1 });
       });
     });
   });
