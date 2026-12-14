@@ -1,5 +1,11 @@
 # @praha/drizzle-factory
 
+## 1.6.0
+
+### Minor Changes
+
+- [#449](https://github.com/praha-inc/drizzle-factory/pull/449) [`e153afc`](https://github.com/praha-inc/drizzle-factory/commit/e153afc775239d3324b1a20b7e555f1b9675946f) Thanks [@Karibash](https://github.com/Karibash)! - Accept a schema that contains views, and ignore them: only a table can be given as `table`
+
 ## 1.5.0
 
 ### Minor Changes
